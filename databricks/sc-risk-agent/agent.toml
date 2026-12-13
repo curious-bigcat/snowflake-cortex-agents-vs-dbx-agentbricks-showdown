@@ -1,0 +1,17 @@
+schema_version = 1
+
+[agent]
+framework = "openai"
+server = "agentbricks"
+deployment_name = "sc-risk-agent"
+
+[tracing]
+experiment_name = "/Shared/agentbricks_traces/sc-risk-agent-jczcof"
+[[tools]]
+id = "contract_search"
+auth = "app"
+source = {kind = "uc_function", function = "<your_catalog>.supply_chain_eval.search_contracts"}
+[[tools]]
+id = "supply_chain_data"
+auth = "app"
+source = {kind = "genie_agent", space_id = "<GENIE_AGENT_ID>"}

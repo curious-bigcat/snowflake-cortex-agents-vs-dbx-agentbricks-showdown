@@ -1,7 +1,7 @@
 # Snowflake Cortex Agent vs Databricks Agent Bricks
 ### One-page summary · supply-chain risk agent · December 2026
 
-> **Bottom line:** On identical data, questions and model, **Snowflake answered 78% of questions fully correctly vs 45% for Databricks, about 3× faster, with no code**, and the agent was usable on web and mobile the same day. Databricks can close part of the gap, but only with ongoing engineering work by someone who knows the data's hidden rules.
+> **Bottom line:** On identical data, questions and model, **Snowflake answered 55 of 56 questions correctly first time (98%) vs 26 for Databricks (46%), about 2× faster at the median, with no code**. It carried business context between chats with built-in memory, and was usable on web and mobile the same day. Databricks can close part of the gap, but only with engineering work by someone who knows the data's hidden rules, plus sessions and memory the engineer has to set up.
 
 ---
 
@@ -10,7 +10,7 @@
 | | |
 |---|---|
 | **Business question** | *"A major supplier missed delivery dates. Determine the financial exposure, check the contract breach terms, and estimate the penalty we can claim."* |
-| **Kept identical** | Data (6 tables, 14 contract PDFs) · 58 questions · model **Claude Opus 5.5** · fresh chat per topic · both agents asked at the same moment |
+| **Kept identical** | Data (6 tables, 14 contract PDFs) · 56 questions · model **Claude Opus 5.5** · a new chat per topic in each product's own chat (Snowflake CoWork, the Agent Bricks app) |
 | **Out of the box** | Auto-generated semantic layers · **no agent instructions, examples or tuning** on either side |
 | **Hidden traps** | Region stored on both plants and suppliers · an unreliable `is_late` flag · planned vs unplanned downtime · look-alike suppliers · contract amendments |
 
@@ -18,37 +18,40 @@
 
 | Metric | Snowflake | Databricks |
 |---|:---:|:---:|
-| Fully correct answers | **78%** (45 / 58) | 45% (26 / 58) |
-| Correct figure somewhere in the answer | **95%** | 72% |
-| Wrong answers | **3** | 16 |
-| Median response time | **16.8 s** | 54.5 s |
-| Tool calls per answer (median / max) | **1 / 5** | 2 / 11 |
+| Correct first time | **98%** (55 / 56) | 46% (26 / 56) |
+| Correct after one neutral follow-up | 1 | 11 |
+| Wrong answers | **0** | 19 |
+| **Weighted score** (follow-up = 0.5) | **55.5 / 56** | 31.5 / 56 |
+| Median / mean response time | **19.4 s / 20.3 s** | 42.8 s / 59.7 s |
+| Slowest answer | **37.6 s** | 250.6 s |
+| Tool calls per answer (mean / max) | **2.1 / 4** | 2.4 / 11 |
 
 ## 3 · Where the difference comes from
 
-| Trap type | What the trap tests | Snowflake<br><sub>full · partial · wrong</sub> | Databricks<br><sub>full · partial · wrong</sub> | Why |
+| Trap type | What the trap tests | Snowflake<br><sub>Y · Y2 · N</sub> | Databricks<br><sub>Y · Y2 · N</sub> | Why |
 |---|---|:---:|:---:|---|
-| **Ambiguous dimensions** (18 questions) | "Region" means plant region, not supplier region | **18 · 0 · 0** | 5 · 10 · 3 | Snowflake's semantic layer exposes both columns; Genie's has no plant region, so it defaulted to the supplier's |
-| **Business rules** (15) | "Late" = past the contract grace period; exposure counts unplanned downtime only | 4 · **9** · **2** | 4 · 5 · 6 | Both led with the flag, but Snowflake also gave the contract figure in 9 answers; Databricks never did |
-| **Aggregation grain** (10) | Exposure = late-delivery value + unplanned downtime, each summed separately | **10 · 0 · 0** | 5 · 0 · 5 | Databricks used downtime only for category exposure, which understated it 3–6× |
-| **Look-alike entities** (5) | ACME SUPPLIES vs ACME SUPPLY CO, misspellings | **4 · 1 · 0** | 3 · 1 · 1 | Both handled names; Databricks' misses trace back to the "late" rule |
-| **Absence and explanation** (10) | Months or components with no events; explaining gaps | 9 · 0 · 1 | 9 · 0 · 1 | Equal |
-| **Total** (58) | | **45 · 10 · 3** | 26 · 16 · 16 | |
+| **Ambiguous dimensions** (18 questions) | "Region" means plant region, not supplier region | **18 · 0 · 0** | 5 · 2 · 11 | Both layers expose both region columns; Snowflake chose plant region (with business context carried in memory), Databricks defaulted to supplier region in every new chat |
+| **Business rules** (15) | "Late" = past the contract grace period; downtime that counts is unplanned | **14 · 1 · 0** | 4 · 6 · 5 | Snowflake applied the grace days and split unplanned downtime unprompted; Databricks used the `is_late` flag and total downtime |
+| **Aggregation grain** (10) | Exposure = late-delivery value + unplanned downtime, each summed separately | **10 · 0 · 0** | 6 · 1 · 3 | Databricks used four definitions of exposure; right only when it read the contracts, at 160–250 s |
+| **Look-alike entities** (5) | ACME SUPPLIES vs ACME SUPPLY CO, misspellings | **5 · 0 · 0** | 4 · 1 · 0 | Both handled names; Databricks' one miss traces back to the "late" rule |
+| **Absence and explanation** (8) | Months or components with no events; explaining gaps | **8 · 0 · 0** | 7 · 1 · 0 | Level, except where "late" had to be defined (Q53) |
+| **Total** (56) | | **55 · 1 · 0** | 26 · 11 · 19 | |
 
 **Same question, two answers**
 
 > *"What is the financial exposure in APAC?"* (expected **$7.38M**)
-> **Snowflake:** *"Total financial exposure across APAC plants is about **$7.38M** … The figure follows the definition used in the supplier contracts."*
-> **Databricks:** *"Total financial exposure from APAC suppliers in 2025 is **$19.07M**."* (wrong region, about 2.6× too high)
+> **Snowflake:** *"Total financial exposure at APAC plants is **about $7.38M**. That's $5.74M from late deliveries plus $1.64M from unplanned downtime."*
+> **Databricks:** *"APAC suppliers account for **about $19.07M in financial exposure**."* (supplier region instead of plant region, about 2.6× too high)
 
-## 4 · Four architectural differences (these apply to any use case)
+## 4 · Five architectural differences (these apply to any use case)
 
 | Layer | Snowflake | Databricks |
 |---|---|---|
-| **Semantic layer** | **Semantic View Autopilot** generates the *whole* model: every column, relationship and description | **Genie metric view** keeps a *subset*; what's left out is invisible to the agent and can change on regeneration |
-| **Document search** | **Cortex Search**: one managed service, one SQL statement, same RBAC as the data | **Vector Search**: embedding endpoint + VS endpoint + index sync + UC function wrapper, plus a setup notebook and grants |
-| **Agent** | **Cortex Agent**: no-code; platform owns orchestration, versioning, rollback and tracing | **Agent Bricks**: a Python project (`agent.py`) built on a laptop toolchain and deployed to Databricks Apps; every model or API change means a code edit and redeploy |
-| **End-user access** | Add the agent to **Snowflake CoWork** and it's live on **web and the iOS app (GA)**, with voice, attachments and citations | **Genie One** and its mobile app (Preview) are native only for data-only Genie Agents; a multi-tool agent ships as a **separate Databricks App** to deploy and maintain |
+| **Semantic layer** | **Complete model.** Autopilot models every table and column, with joins and descriptions, so the agent can apply business rules the data implies (e.g. a contract tolerance on a supplier record plus order dates) | **Selective model.** The generated metric view exposes only the dimensions and measures the generator picks; anything it omits is invisible to the agent, so answers fall back to whatever ready-made measure exists |
+| **Document search** | **One managed service** declared in SQL: embeddings, hybrid retrieval, refresh and filtering built in, same access control as the data | **A chain to assemble:** embedding endpoint, Vector Search endpoint, synced index and a wrapper function, each with its own grants and refresh |
+| **Agent** | **Declarative and managed:** the platform runs planning and tool calls; versioned spec, built-in tracing | **Code the engineer owns:** an Agents SDK project deployed as an app; model or API changes mean code edits and redeploys |
+| **Sessions and memory** | **Built in:** managed conversation threads; agent memory on by default carries business context into new chats | **Assembled by the engineer:** session and memory stores to create, bind, grant and redeploy, plus a memory pipeline to learn from use |
+| **End-user access** | Add the agent to **CoWork**: live on web and iOS (GA) with charts, citations and voice | **Genie One** is native only for data-only Genie Agents; a data + documents agent ships as a **separate Databricks App** to maintain |
 
 ## 5 · Ownership: who is responsible for what
 
@@ -64,11 +67,12 @@
 | | Schema or data change | Refresh the semantic view | Regenerate or hand-edit the metric view, then re-check measures and instructions |
 | | Platform product changes | None during the project | Supervisor Agent and Knowledge Assistant moved to legacy and the Supervisor API ended; rebuild as code |
 | **Security and access** | Permissions | Snowflake RBAC on the agent, data and search service | Grants on catalog, schema, index, endpoints and the app's service principal |
+| | Conversation history and memory | **Platform:** managed threads; memory on by default | **AI engineer:** create, bind and grant session and memory stores; build and schedule a memory pipeline |
 | **Operations** | Tracing and monitoring | Built in, per answer | MLflow tracing wired through the project |
 | | Deployment and hosting | Nothing to deploy | Deploy and run the agent as a Databricks App |
 | **End users** | Chat UI on web and mobile | **Platform:** CoWork on web and iOS (GA) | **AI engineer:** deploy, customise and maintain the app's chat UI; only data-only Genie Agents are native in Genie One |
 
-**Fixing Databricks for this use case alone** means hand-editing the metric view to add a plant-region dimension, a grace-period "late" measure, an unplanned-only downtime measure and a correctly grained exposure measure; then adding Genie instructions, re-testing and repeating after each regeneration. **None of this was needed on Snowflake.**
+**Fixing Databricks for this use case alone** means hand-editing the metric view to expose `contract_grace_days` and the promised and delivery dates, add a grace-period "late" measure and a late-delivery value measure, and define exposure; then adding Genie instructions (for example "region means plant region"), re-testing and repeating after each regeneration. **None of this was needed on Snowflake.**
 
 ## 6 · Stack stability
 
@@ -78,4 +82,4 @@
 
 ---
 
-<sub>One run on synthetic data. Scoring: **Y** = headline matches the expected value (±0.5% for money). Full detail: [`eval/observations.md`](../eval/observations.md) · Questions: [`eval/questions.md`](../eval/questions.md) · Diagram: [`architecture.png`](architecture.png)</sub>
+<sub>One run on synthetic data, asked by hand in each product's chat. Scoring: **Y** = the expected answer appears in the first response (±0.5% for money); **Y2** = correct after one neutral follow-up the agent offered (0.5); **N** = wrong. Snowflake CoWork applied its default agent memory; Databricks had no stores configured. Full detail: [`eval/observations.md`](../eval/observations.md) · Every answer: [`eval/scorecard.md`](../eval/scorecard.md) · Questions: [`eval/questions.md`](../eval/questions.md) · Diagram: [`architecture.png`](architecture.png)</sub>

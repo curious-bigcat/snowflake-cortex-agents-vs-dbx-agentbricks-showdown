@@ -94,5 +94,3 @@ Questions about what didn't happen, and asking the agent to explain gaps between
 | Q54 | Why does the system late flag give a different number of late POs for NORTHWIND than the contract rule? | Flag = 47; contract rule = 40; both cover 2025 orders; the difference is the grace rule |
 | Q55 | Why is the late-flag count (573) different from the contract late count (513)? | 71 flagged deliveries are within grace; 11 late deliveries aren't flagged |
 | Q56 | 287 deliveries to Penang Fabrication arrived after the promised date. Why do only 97 count as late? | 190 arrived within the supplier's grace period |
-| Q57 | Why is total downtime cost $12,447,450 but only $8,503,350 counts toward exposure? | 42 planned events ($3,944,100) are excluded by the contracts |
-| Q58 | Why is ACME SUPPLIES' delivered spend ($27.52M) much higher than its exposure ($11.56M)? | Spend includes on-time orders; exposure = late value $11,054,837.15 + unplanned downtime $500,200 |

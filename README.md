@@ -4,7 +4,7 @@ A reproducible, side-by-side test of a **Snowflake Cortex Agent** and a **Databr
 
 > *"A major supplier missed delivery dates. Determine the financial exposure, check the contract breach terms, and estimate the penalty we can claim."*
 
-Both agents use **Claude Opus 5.5**, the same data and contracts, the same **58 questions**, auto-generated semantic layers and **no agent instructions**.
+Both agents use **Claude Opus 5.5**, the same data and contracts, the same **56 questions**, auto-generated semantic layers and **no agent instructions**.
 
 > **Short on time?** Read the [one-pager](docs/one-pager.md).
 
@@ -27,25 +27,27 @@ Sources: [Databricks October 2026 release notes](https://docs.databricks.com/gcp
 ## Results
 
 | | Snowflake Cortex Agent | Databricks Agent Bricks |
-|---|---|---|
-| Correct / partial / wrong (58 questions) | **45** / 10 / **3** | 26 / 16 / 16 |
-| Fully correct | **78%** | 45% |
-| Correct figure in the answer | **95%** | 72% |
-| Median latency | **16.8 s** | 54.5 s |
-| Median / max tool calls | 1 / 5 | 2 / 11 |
+|---|:---:|:---:|
+| Correct first time (56 questions) | **55 (98%)** | 26 (46%) |
+| Correct after one neutral follow-up | 1 | 11 |
+| Wrong | **0** | 19 |
+| **Weighted score** (Y = 1, follow-up = 0.5) | **55.5 / 56** | 31.5 / 56 |
+| Median / mean latency | **19.4 s / 20.3 s** | 42.8 s / 59.7 s |
+| Slowest answer | **37.6 s** | 250.6 s |
+| Mean / max tool calls | **2.1 / 4** | 2.4 / 11 |
 | Code to maintain | **None** | Agent project + setup notebook |
 
-| Pattern | Snowflake Y/P/N | Databricks Y/P/N |
-|---|---|---|
-| P1: Ambiguous or missing dimensions | **18/0/0** | 5/10/3 |
-| P2: Business rule vs generated measure | 4/9/2 | 4/5/6 |
-| P3: Aggregation grain | **10/0/0** | 5/0/5 |
-| P4: Look-alike entities | 4/1/0 | 3/1/1 |
-| P5: Absence and self-explanation | 9/0/1 | 9/0/1 |
+| Pattern | Snowflake Y · Y2 · N | Databricks Y · Y2 · N |
+|---|:---:|:---:|
+| P1: Ambiguous or missing dimensions (18) | **18 · 0 · 0** | 5 · 2 · 11 |
+| P2: Business rule vs generated measure (15) | **14 · 1 · 0** | 4 · 6 · 5 |
+| P3: Aggregation grain (10) | **10 · 0 · 0** | 6 · 1 · 3 |
+| P4: Look-alike entities (5) | **5 · 0 · 0** | 4 · 1 · 0 |
+| P5: Absence and self-explanation (8) | **8 · 0 · 0** | 7 · 1 · 0 |
 
-One run, sent through the APIs, with a fresh chat session per pattern and both agents asked each question at the same moment.
+Asked by hand in each product's chat (Snowflake CoWork, the Agent Bricks app), with a new chat per pattern. Latency and tool calls come from each platform's traces. Snowflake CoWork applied its default agent memory; Databricks had no session or memory stores configured. That difference is an architectural one and is covered in the observations.
 
-> **Read next:** [`eval/observations.md`](eval/observations.md) covers the architectural differences (semantic layer, search, agent, ownership), what each pattern tests, where Databricks fell short and how to fix it, and every answer with its latency.
+> **Read next:** [`eval/observations.md`](eval/observations.md) covers the architectural differences (semantic layer, search, agent, user access, sessions and memory, ownership) and nine findings with question numbers and quotes. [`eval/scorecard.md`](eval/scorecard.md) has every answer, score, latency and tool-call count.
 
 ## Repo layout
 ```
@@ -53,9 +55,10 @@ data/output/                shared dataset: 6 CSVs, 14 contract PDFs (use as-is)
 snowflake/                  01_db_and_data.sql, 02_cortex_search.sql
 databricks/                 databricks_setup.ipynb
 databricks/sc-risk-agent/   Agent Bricks agent project (fill in agent.toml placeholders)
-eval/questions.md           58 questions in 5 patterns, with expected answers
-eval/observations.md        architecture comparison, results and per-question observations
-docs/architecture.png       architecture diagram (semantic layer, search, agent, user access, operations)
+eval/questions.md           56 questions in 5 patterns, with expected answers
+eval/observations.md        architecture comparison, results and findings
+eval/scorecard.md           every answer with score, latency and tool calls
+docs/architecture.png       architecture diagram (semantic layer, search, agent, sessions and memory, user access)
 docs/one-pager.md           one-page summary for anyone
 ```
 
@@ -67,6 +70,18 @@ docs/one-pager.md           one-page summary for anyone
 | Data tool | Cortex Analyst on a **Semantic View Autopilot** semantic view | Genie Agent on a **Genie-generated** metric view |
 | Contract tool | Cortex Search | UC function over a Vector Search index |
 | Model | `claude-opus-5-5` | `system.ai.claude-opus-5-5` |
+
+### Architecture in one table
+
+| Layer | Snowflake | Databricks |
+|---|---|---|
+| Semantic layer | Complete model: every table and column, joins, descriptions | Selective metric view: only the dimensions and measures the generator picks |
+| Document search | One managed Cortex Search service | Embedding endpoint + Vector Search endpoint + synced index + wrapper function |
+| Agent | Declarative, managed reasoning loop, versioned | Code project (Agents SDK) deployed as an app |
+| Sessions and memory | Built in; memory on by default | Stores and memory pipeline assembled by the engineer |
+| End-user access | CoWork on web and iOS | Separate Databricks App (Genie One is data-only) |
+
+Full comparison: [`eval/observations.md`](eval/observations.md#architectural-difference).
 
 **Rules:** no hand-built semantic layer, and no business definitions, instructions, SQL examples or synonyms. Each platform gets only this description: *"Supply chain performance for Contoso Manufacturing in 2025: suppliers, plants, components, purchase orders, daily inventory and downtime events."*
 
@@ -164,9 +179,10 @@ agentbricks doctor . && agentbricks deploy    # prints the app URL
 - **If deploy fails:** check `agentbricks deployments logs agent-bricks-sc-risk-agent`.
 
 ## Run the evaluation
-1. Ask the questions in [`eval/questions.md`](eval/questions.md) in order, in a **fresh chat session per pattern** on each agent: CoWork or the REST API for Snowflake, the app's chat UI or `/api/invocations` for Databricks.
-2. Score each answer: **Y** = headline matches Expected (±0.5% for money); **P** = headline wrong but the correct figure is in the answer; **N** = correct figure absent.
-3. Before timing a run, turn off result caching (Snowflake: `ALTER USER <you> SET USE_CACHED_RESULT = FALSE;`) and let warehouses suspend.
+1. Ask the questions in [`eval/questions.md`](eval/questions.md) in order, in a **new chat per pattern** on each agent: CoWork for Snowflake, the app's chat UI for Databricks.
+2. Score each answer: **Y** = the expected answer appears anywhere in the response (±0.5% for money); **Y2** (0.5) = correct after one neutral follow-up that only accepts a step the agent itself offered; **N** = wrong.
+3. Record latency and tool calls from the traces (below). Note whether Snowflake agent memory (`ENABLE_AGENT_MEMORY`) is on, since it carries context between chats.
+4. Before timing a run, turn off result caching (Snowflake: `ALTER USER <you> SET USE_CACHED_RESULT = FALSE;`) and let warehouses suspend.
 
 **Tool calls and latency per question**
 
